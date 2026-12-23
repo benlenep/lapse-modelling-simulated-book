@@ -27,6 +27,8 @@ then generate the data from the repository root:
     uv run python python/simulate.py
 """
 from pathlib import Path
+from pdb import pm
+from posixpath import join
 
 import numpy as np
 import pandas as pd
@@ -72,7 +74,19 @@ def make_members(n, seed):
     Use rng = np.random.default_rng(seed), then rng.integers, rng.choice(levels, size=n, p=probs)
     and rng.uniform. The same seed must always give the same members.
     """
-    raise NotImplementedError
+
+    rng = np.random.default_rng(seed)
+
+    members = pd.DataFrame({
+    "member_id": np.arange(1, n + 1),
+    "join_idx": rng.integers(0, LAST_JOIN + 1, size=n),
+    })
+
+    for col, (levels, probs) in LEVELS.items():
+        members[col] = rng.choice(levels, size=n, p=probs)
+
+    members["premium_increase"] = rng.uniform(0, 12, size=n).round(1)
+    return members
 
 
 def member_eta(members):
@@ -81,7 +95,14 @@ def member_eta(members):
     Reference levels add nothing. For every other level, add its effect where the member
     has that level (np.where helps). Then add premium_increase times its effect.
     """
-    raise NotImplementedError
+
+    # Return a numpy array of shape (n,) with the summed effects for each member
+    eta = np.zeros(len(members))
+    for col, (levels, probs) in LEVELS.items():
+        for level in levels[1:]:  # Skip the reference level
+            eta += np.where(members[col] == level, TRUE_EFFECTS[f"{col}[{level}]"], 0)
+    eta += members["premium_increase"] * TRUE_EFFECTS["premium_increase"]
+    return eta
 
 
 def tenure_eta(tenure):
@@ -90,12 +111,17 @@ def tenure_eta(tenure):
     early applies when t <= 6, anniversary when t is a multiple of 12, long when t > 36.
     They can overlap: month 48 is both an anniversary and long tenure.
     """
-    raise NotImplementedError
+    tenure = np.asarray(tenure)
+    eta = np.zeros_like(tenure, dtype=float)
+    eta += np.where(tenure <= 6, TENURE_EFFECTS["early"], 0)
+    eta += np.where(tenure % 12 == 0, TENURE_EFFECTS["anniversary"], 0)
+    eta += np.where(tenure > 36, TENURE_EFFECTS["long"], 0)
+    return eta
 
 
 def hazard(eta):
     """Monthly lapse probability from eta: 1 - exp(-exp(eta))."""
-    raise NotImplementedError
+    return 1 - np.exp(-np.exp(eta))
 
 
 def simulate(n=40_000, seed=2026):
@@ -116,7 +142,31 @@ def simulate(n=40_000, seed=2026):
 
     Use a second generator for the lapse draws, such as np.random.default_rng(seed + 1).
     """
-    raise NotImplementedError
+
+    rng = np.random.default_rng(seed + 1)
+    members = make_members(n, seed)
+    base = BASELINE + member_eta(members)
+    max_tenure = N_MONTHS - members["join_idx"].to_numpy()
+
+    active = np.ones(n, dtype=bool)
+    duration = max_tenure.copy()
+    lapsed = np.zeros(n, dtype=int)
+
+    for t in range(1, max_tenure.max() + 1):
+        at_risk = active & (t <= max_tenure)  # still active AND t is within their max_tenure
+        p = hazard(base + tenure_eta(t))   # hazard of base plus the tenure effect at month t
+        lapse_now = at_risk & (rng.uniform(size=n) < p)  # at_risk AND a random draw is below p
+
+        duration[lapse_now] = t
+        lapsed[lapse_now] = 1
+        active[lapse_now] = 0
+
+    members["join_month"] = [str(START + int(j)) for j in members["join_idx"]]
+    members["duration"] = duration
+    members["lapsed"] = lapsed
+    return members[["member_id", "join_month", "age_band", "product_tier", "channel",
+                "premium_increase", "duration", "lapsed"]]
+    
 
 
 def person_months(members):
@@ -129,7 +179,19 @@ def person_months(members):
     Hint: members.loc[members.index.repeat(members["duration"])] repeats each row,
     and .groupby("member_id").cumcount() + 1 numbers the months.
     """
-    raise NotImplementedError
+    pm = members.loc[members.index.repeat(members["duration"])].reset_index(drop=True)
+
+    pm["tenure"] = pm.groupby("member_id").cumcount() + 1
+    pm["lapse"] = ((pm["tenure"] == pm["duration"]) & (pm["lapsed"] == 1)).astype(int)
+
+    join = pd.PeriodIndex(pm["join_month"], freq="M")
+    pm["calendar_month"] = (join + (pm["tenure"].to_numpy() - 1)).astype(str)
+
+    pm["early"] = (pm["tenure"] <= 6).astype(int)
+    pm["anniversary"] = (pm["tenure"] % 12 == 0).astype(int)
+    pm["long"] = (pm["tenure"] > 36).astype(int)
+
+    return pm.drop(columns=["duration", "lapsed"])
 
 
 def main():
