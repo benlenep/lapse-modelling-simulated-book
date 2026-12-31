@@ -2,7 +2,7 @@
 
 Survival and machine-learning models for membership lapse, tested on a simulated book where the **true** effects are known. Every model can be scored on whether it recovers the truth, not just on how well it predicts.
 
-**Status:** in progress. The simulator is built, tested and checked. Kaplan-Meier, Cox, GLM and gradient boosting models are next.
+**Status:** in progress. The simulator, Kaplan-Meier, Cox and GLM models are done. Gradient boosting, evaluation and backtesting are next.
 
 ## Why simulate?
 
@@ -54,6 +54,32 @@ The simulated lapse rates also follow the intended pattern:
 | Anniversary months after 36 | 2.2% |
 
 Nine automated tests cover the simulator, including that the same seed always gives the same members and that no member lapses more than once. The full checks are in [`notebooks/01_check_simulation.ipynb`](notebooks/01_check_simulation.ipynb).
+
+## Did the models recover the truth?
+
+**Yes.** The Cox model estimated every member effect to within 0.024 of its true value, and 8 of the 8 true values fall inside their 95% interval.
+
+| Effect | Truth | Cox estimate | 95% interval |
+| --- | --- | --- | --- |
+| age_band[31-45] | -0.25 | -0.226 | -0.263 to -0.188 |
+| age_band[46-60] | -0.40 | -0.383 | -0.424 to -0.342 |
+| age_band[61+] | -0.70 | -0.679 | -0.726 to -0.632 |
+| product_tier[mid] | -0.20 | -0.184 | -0.217 to -0.152 |
+| product_tier[top] | -0.45 | -0.449 | -0.492 to -0.406 |
+| channel[broker] | +0.25 | +0.267 | +0.228 to +0.306 |
+| channel[online] | +0.35 | +0.340 | +0.306 to +0.374 |
+| premium_increase | +0.06 | +0.058 | +0.054 to +0.063 |
+
+The same model fitted in R (`survival::coxph`) gives the same estimates, with a largest difference of 0.000009.
+
+Cox does not estimate the baseline or tenure effects. A binomial GLM with a cloglog link, fitted to one row per member per month, recovers those too:
+
+| Effect | Truth | GLM estimate |
+| --- | --- | --- |
+| Baseline | -4.40 | -4.424 |
+| early | +0.30 | +0.294 |
+| anniversary | +0.90 | +0.947 |
+| long | -0.40 | -0.376 |
 
 ## Limitations
 
