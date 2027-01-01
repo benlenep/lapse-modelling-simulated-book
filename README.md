@@ -2,7 +2,7 @@
 
 Survival and machine-learning models for membership lapse, tested on a simulated book where the **true** effects are known. Every model can be scored on whether it recovers the truth, not just on how well it predicts.
 
-**Status:** in progress. The simulator, Kaplan-Meier, Cox and GLM models are done. Gradient boosting, evaluation and backtesting are next.
+**Status:** in progress. The simulator, survival models, prediction models and evaluation are done. Backtesting is next.
 
 ## Why simulate?
 
@@ -80,6 +80,36 @@ Cox does not estimate the baseline or tenure effects. A binomial GLM with a clog
 | early | +0.30 | +0.294 |
 | anniversary | +0.90 | +0.947 |
 | long | -0.40 | -0.376 |
+
+## Predicting future lapses
+
+Both models were trained on months before 2025 and tested on 2025: 285,095 member-months and 3,567 lapses they had never seen.
+
+| Model | AUC | Log loss | Brier score | A/E |
+| --- | --- | --- | --- | --- |
+| Baseline (training lapse rate for everyone) | 0.500 | 0.06737 | 0.01236 | 0.874 |
+| Logistic regression | 0.646 | 0.06545 | 0.01230 | 0.986 |
+| Gradient boosting | 0.640 | 0.06567 | 0.01231 | 0.959 |
+
+AUC measures ranking (higher is better). Log loss and Brier score measure the accuracy of the probabilities (lower is better). A/E is actual lapses divided by predicted lapses (1 is ideal).
+
+**An AUC of 0.646 is close to the best possible here.** Predicting with the true hazard, which no real model could know, scores 0.647. What remains is chance: even a high-risk member usually stays in any given month.
+
+**Gradient boosting did not beat logistic regression, as expected.** The simulated effects simply add together, so there are no hidden interactions for boosting to find. On real data, where those exist, it may well do better.
+
+### Are the predicted rates right?
+
+![Predicted vs actual lapse rates](charts/calibration.png)
+
+Both models are well calibrated. Across ten equal-sized risk groups, the logistic model's predicted monthly rate is never more than 0.14 percentage points from the actual rate (0.28 for boosting). Neither needed recalibrating.
+
+The logistic model also holds up within each product tier:
+
+| Tier | A/E |
+| --- | --- |
+| basic | 0.975 |
+| mid | 1.010 |
+| top | 0.960 |
 
 ## Limitations
 
